@@ -9,6 +9,9 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     font-family: "Vazirmatn", "Outfit", system-ui, -apple-system, sans-serif;
     background-color: #090d16;
     color: #f1f5f9;

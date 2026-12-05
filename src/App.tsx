@@ -9,11 +9,14 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Share2,
+  Smartphone,
   Trophy,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { MobileControls } from './components/MobileControls';
 import { soundSynth } from './game/audio';
 import {
   ParkourViewport,
@@ -66,6 +69,14 @@ export default function App() {
   const [wonTimeMs, setWonTimeMs] = useState<number | null>(null);
   const [summitStatus, setSummitStatus] = useState({ p1: false, p2: false });
   const [muted, setMuted] = useState(false);
+  const [touchMode, setTouchMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      'ontouchstart' in window ||
+      window.innerWidth < 820
+    );
+  });
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
@@ -273,10 +284,23 @@ export default function App() {
 
   const handleCopy = async (kind: 'code' | 'link') => {
     if (!room) return;
-    const text =
-      kind === 'code'
-        ? room.code
-        : `${window.location.origin}${window.location.pathname}?room=${room.code}`;
+    const url = `${window.location.origin}${window.location.pathname}?room=${room.code}`;
+    if (kind === 'link' && typeof navigator.share === 'function' && touchMode) {
+      try {
+        await navigator.share({
+          title: lang === 'fa' ? 'زنجیرِ آسمان' : 'SKYBOUND CHAIN',
+          text:
+            lang === 'fa'
+              ? `بیا با هم پارکور دو نفره بازی کنیم! کد لابی: ${room.code}`
+              : `Join my 3D chained parkour lobby! Room code: ${room.code}`,
+          url,
+        });
+        return;
+      } catch {
+        // User canceled or unsupported, fall through to clipboard copy
+      }
+    }
+    const text = kind === 'code' ? room.code : url;
     try {
       await navigator.clipboard.writeText(text);
       setCopiedType(kind);
@@ -400,7 +424,7 @@ export default function App() {
       {/* TITLE / MULTIPLAYER ENTRY SCREEN                                     */}
       {/* ==================================================================== */}
       {screen === 'title' && (
-        <div className="fixed inset-0 z-20 flex flex-col justify-between p-6 md:p-10 bg-gradient-to-t from-[#070b14]/88 via-[#070b14]/38 to-[#070b14]/60">
+        <div className="fixed inset-0 z-20 overflow-y-auto flex flex-col justify-between gap-4 p-4 sm:p-6 md:p-10 bg-gradient-to-t from-[#070b14]/88 via-[#070b14]/38 to-[#070b14]/60">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <svg
@@ -541,8 +565,8 @@ export default function App() {
       {/* ONLINE LOBBY SCREEN                                                  */}
       {/* ==================================================================== */}
       {screen === 'lobby' && room && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center p-6 bg-[#070b14]/75">
-          <div className="max-w-lg w-full bg-[#0b1120]/95 border border-white/15 rounded-2xl p-6 md:p-8 shadow-2xl space-y-6">
+        <div className="fixed inset-0 z-20 overflow-y-auto flex items-center justify-center p-4 sm:p-6 bg-[#070b14]/75">
+          <div className="max-w-lg w-full my-auto bg-[#0b1120]/95 border border-white/15 rounded-2xl p-5 sm:p-6 md:p-8 shadow-2xl space-y-5">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-extrabold text-white">
                 {isFa ? 'لابی صعود دو نفره' : 'Co-op Climb Lobby'}
@@ -591,14 +615,22 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => handleCopy('link')}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/30 text-xs font-bold text-cyan-200 cursor-pointer whitespace-nowrap"
+                  className="flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/30 text-xs font-bold text-cyan-200 cursor-pointer whitespace-nowrap"
                 >
                   {copiedType === 'link' ? (
                     <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : touchMode ? (
+                    <Share2 className="w-3.5 h-3.5" />
                   ) : (
                     <Link2 className="w-3.5 h-3.5" />
                   )}
-                  {isFa ? 'کپی لینک دعوت' : 'Copy Invite Link'}
+                  {touchMode
+                    ? isFa
+                      ? 'ارسال لینک دعوت'
+                      : 'Share Invite'
+                    : isFa
+                      ? 'کپی لینک دعوت'
+                      : 'Copy Invite Link'}
                 </button>
               </div>
             </div>
@@ -716,24 +748,24 @@ export default function App() {
       {/* IN-GAME LOW-OCCLUSION HUD                                            */}
       {/* ==================================================================== */}
       {screen === 'playing' && (
-        <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-5">
-          <div className="flex items-start justify-between gap-4">
+        <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4 md:p-5">
+          <div className="flex items-start justify-between gap-2 sm:gap-4">
             {/* Altitude, Biome Ladder & Speed */}
-            <div className="bg-[#0b1120]/90 border border-white/15 rounded-xl px-4 py-3 min-w-[215px] space-y-2">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-xs text-slate-400">
-                  {isFa ? 'ارتفاع فعلی' : 'Altitude'}
+            <div className="bg-[#0b1120]/90 border border-white/15 rounded-xl px-3 py-2 sm:px-4 sm:py-3 min-w-[140px] sm:min-w-[215px] space-y-1.5 sm:space-y-2">
+              <div className="flex items-baseline justify-between gap-2 sm:gap-3">
+                <span className="text-[11px] sm:text-xs text-slate-400">
+                  {isFa ? 'ارتفاع' : 'Alt'}
                 </span>
-                <span className="text-xl font-black font-mono-code text-amber-400 tabular-nums">
+                <span className="text-base sm:text-xl font-black font-mono-code text-amber-400 tabular-nums">
                   {myAltitude}m
-                  <span className="text-xs font-normal text-slate-400">
+                  <span className="hidden sm:inline text-xs font-normal text-slate-400">
                     {' '}
                     / {GAME_CONSTANTS.SUMMIT_ALTITUDE}m
                   </span>
                 </span>
               </div>
 
-              <div className="relative h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div className="relative h-1.5 sm:h-2 rounded-full bg-slate-800 overflow-hidden">
                 <div
                   className="absolute inset-y-0 left-0 bg-gradient-to-r from-orange-500 to-amber-400"
                   style={{
@@ -748,8 +780,7 @@ export default function App() {
                 />
               </div>
 
-              {/* 6-Biome Vertical Milestone Steps */}
-              <div className="flex items-center gap-1 pt-0.5">
+              <div className="hidden sm:flex items-center gap-1 pt-0.5">
                 {BIOMES.map((b, idx) => (
                   <div
                     key={b.id}
@@ -760,66 +791,88 @@ export default function App() {
                 ))}
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-slate-300">
-                <span>{isFa ? hud.biomeNameFa : hud.biomeNameEn}</span>
-                <span className="text-cyan-300 tabular-nums font-mono-code">
+              <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-300 gap-2">
+                <span className="truncate">{isFa ? hud.biomeNameFa : hud.biomeNameEn}</span>
+                <span className="text-cyan-300 tabular-nums font-mono-code shrink-0">
                   {hud.speedMs} m/s
                 </span>
               </div>
             </div>
 
             {/* Center Timer & Checkpoints */}
-            <div className="bg-[#0b1120]/90 border border-white/15 rounded-xl px-5 py-2.5 text-center">
+            <div className="bg-[#0b1120]/90 border border-white/15 rounded-xl px-3 py-1.5 sm:px-5 sm:py-2.5 text-center">
               <div
                 dir="ltr"
-                className="text-xl font-black font-mono-code text-white tabular-nums"
+                className="text-sm sm:text-xl font-black font-mono-code text-white tabular-nums"
               >
                 {formatTimer(hud.elapsedMs)}
               </div>
-              <div className="text-[11px] text-slate-400 tabular-nums">
+              <div className="text-[10px] sm:text-[11px] text-slate-400 tabular-nums">
                 {isFa
-                  ? `چک‌پوینت ${activeCheckpoint} / 6 · هم‌تیمی ${partnerAltitude}m · سقوط ${hud.falls}`
-                  : `CP ${activeCheckpoint} / 6 · Partner ${partnerAltitude}m · Falls ${hud.falls}`}
+                  ? `چک ${activeCheckpoint}/6 · هم‌تیمی ${partnerAltitude}m`
+                  : `CP ${activeCheckpoint}/6 · P2 ${partnerAltitude}m`}
               </div>
+              {/* Compact Tension Strip inside center HUD on Mobile so bottom thumbs stay clear */}
+              {touchMode && (
+                <div className="mt-1 flex items-center gap-1.5">
+                  <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full ${
+                        hud.tensionPct > 78
+                          ? 'bg-rose-500'
+                          : hud.tensionPct > 45
+                            ? 'bg-amber-400'
+                            : 'bg-cyan-400'
+                      }`}
+                      style={{ width: `${hud.tensionPct}%` }}
+                    />
+                  </div>
+                  <span className="text-[10px] font-mono-code text-slate-300 tabular-nums">
+                    {hud.tensionPct}%
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Top-Right Action Buttons (Camera POV toggle, Ping, Respawn, Mute, Pause) */}
+            {/* Top-Right Action Buttons */}
             <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap justify-end">
               {playMode === 'online' && (
                 <button
                   onClick={() => viewportActionsRef.current?.cycleCameraMode()}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-xs font-bold text-cyan-300 cursor-pointer whitespace-nowrap"
+                  className="flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] px-2.5 sm:px-3 py-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-xs font-bold text-cyan-300 cursor-pointer whitespace-nowrap"
                   title={isFa ? 'تغییر زاویه دوربین (V)' : 'Switch Camera (V)'}
                 >
                   {hud.cameraMode === 'pov' ? (
-                    <Eye className="w-3.5 h-3.5" />
+                    <Eye className="w-4 h-4" />
                   ) : (
-                    <Camera className="w-3.5 h-3.5" />
+                    <Camera className="w-4 h-4" />
                   )}
-                  <span className="hidden sm:inline">{cameraLabel(hud.cameraMode)} (V)</span>
+                  <span className="hidden md:inline">{cameraLabel(hud.cameraMode)} (V)</span>
+                </button>
+              )}
+
+              {!touchMode && (
+                <button
+                  onClick={() => viewportActionsRef.current?.sendLocalPing()}
+                  className="flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] px-2.5 py-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-xs font-bold text-slate-100 cursor-pointer"
+                  title={isFa ? 'علامت به هم‌تیمی (G)' : 'Ping Partner (G)'}
+                >
+                  <MapPin className="w-4 h-4 text-sky-400" />
                 </button>
               )}
 
               <button
-                onClick={() => viewportActionsRef.current?.sendLocalPing()}
-                className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-xs font-bold text-slate-100 cursor-pointer"
-                title={isFa ? 'علامت به هم‌تیمی (G)' : 'Ping Partner (G)'}
-              >
-                <MapPin className="w-3.5 h-3.5 text-sky-400" />
-              </button>
-
-              <button
                 onClick={handleRespawn}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-xs font-bold text-slate-100 cursor-pointer whitespace-nowrap"
+                className="flex items-center justify-center gap-1.5 min-w-[40px] min-h-[40px] px-2.5 sm:px-3 py-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-xs font-bold text-slate-100 cursor-pointer whitespace-nowrap"
                 title={isFa ? 'بازگشت به چک‌پوینت (R)' : 'Respawn (R)'}
               >
-                <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden sm:inline">{isFa ? 'چک‌پوینت (R)' : 'Respawn (R)'}</span>
+                <RotateCcw className="w-4 h-4 text-amber-400" />
+                <span className="hidden md:inline">{isFa ? 'چک‌پوینت (R)' : 'Respawn (R)'}</span>
               </button>
 
               <button
                 onClick={toggleMute}
-                className="p-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-slate-200 cursor-pointer"
+                className="min-w-[40px] min-h-[40px] p-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-slate-200 flex items-center justify-center cursor-pointer"
                 title={isFa ? 'صدا' : 'Audio'}
               >
                 {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -827,7 +880,7 @@ export default function App() {
 
               <button
                 onClick={() => setPaused((p) => !p)}
-                className="p-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-slate-200 cursor-pointer"
+                className="min-w-[40px] min-h-[40px] p-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-slate-200 flex items-center justify-center cursor-pointer"
                 title={isFa ? 'توقف (Esc)' : 'Pause (Esc)'}
               >
                 <Pause className="w-4 h-4" />
@@ -852,39 +905,49 @@ export default function App() {
               )}
           </div>
 
-          <div className="flex flex-col items-center gap-2">
-            <div className="bg-[#0b1120]/90 border border-white/15 rounded-xl px-4 py-2 flex items-center gap-3 min-w-[290px]">
-              <span className="text-xs font-bold text-slate-300 whitespace-nowrap">
-                {isFa ? 'کشش زنجیر' : 'Chain Tension'}
-              </span>
-              <div className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full transition-colors duration-100 ${
-                    hud.tensionPct > 78
-                      ? 'bg-rose-500'
-                      : hud.tensionPct > 45
-                        ? 'bg-amber-400'
-                        : 'bg-cyan-400'
-                  }`}
-                  style={{ width: `${hud.tensionPct}%` }}
-                />
+          {/* Desktop Bottom Tension Bar & Hint (Hidden on Touch Mode so virtual joystick & buttons have clear space) */}
+          {!touchMode ? (
+            <div className="flex flex-col items-center gap-2">
+              <div className="bg-[#0b1120]/90 border border-white/15 rounded-xl px-4 py-2 flex items-center gap-3 min-w-[290px]">
+                <span className="text-xs font-bold text-slate-300 whitespace-nowrap">
+                  {isFa ? 'کشش زنجیر' : 'Chain Tension'}
+                </span>
+                <div className="flex-1 h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full transition-colors duration-100 ${
+                      hud.tensionPct > 78
+                        ? 'bg-rose-500'
+                        : hud.tensionPct > 45
+                          ? 'bg-amber-400'
+                          : 'bg-cyan-400'
+                    }`}
+                    style={{ width: `${hud.tensionPct}%` }}
+                  />
+                </div>
+                <span className="text-xs font-mono-code font-bold text-slate-200 tabular-nums whitespace-nowrap">
+                  {hud.tensionPct}% · {hud.partnerDist}m
+                </span>
               </div>
-              <span className="text-xs font-mono-code font-bold text-slate-200 tabular-nums whitespace-nowrap">
-                {hud.tensionPct}% · {hud.partnerDist}m
-              </span>
-            </div>
 
-            <div className="px-3 py-1 rounded-lg bg-[#0b1120]/82 text-[11px] text-slate-300 text-center">
-              {playMode === 'local'
-                ? isFa
-                  ? 'نفر ۱: WASD + Space · نفر ۲: فلش‌ها + Enter · دوربین: کلیک/کشیدن ماوس · G علامت · R چک‌پوینت'
-                  : 'P1: WASD + Space · P2: Arrows + Enter · Mouse Drag Camera · G Ping · R Respawn'
-                : isFa
-                  ? 'WASD حرکت · Space پرش · Shift اسپرینت · V تغییر دوربین (POV) · E کشیدن هم‌تیمی · G علامت · R چک‌پوینت'
-                  : 'WASD Move · Space Jump · Shift Sprint · V Camera (POV) · E Pull Partner · G Ping · R Respawn'}
+              <div className="px-3 py-1 rounded-lg bg-[#0b1120]/82 text-[11px] text-slate-300 text-center">
+                {playMode === 'local'
+                  ? isFa
+                    ? 'نفر ۱: WASD + Space · نفر ۲: فلش‌ها + Enter · دوربین: کلیک/کشیدن ماوس · G علامت · R چک‌پوینت'
+                    : 'P1: WASD + Space · P2: Arrows + Enter · Mouse Drag Camera · G Ping · R Respawn'
+                  : isFa
+                    ? 'WASD حرکت · Space پرش · Shift اسپرینت · V تغییر دوربین (POV) · E کشیدن هم‌تیمی · G علامت · R چک‌پوینت'
+                    : 'WASD Move · Space Jump · Shift Sprint · V Camera (POV) · E Pull Partner · G Ping · R Respawn'}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div />
+          )}
         </div>
+      )}
+
+      {/* Multi-Touch Mobile Virtual Joystick & Action Buttons */}
+      {screen === 'playing' && touchMode && !paused && wonTimeMs === null && (
+        <MobileControls actionsRef={viewportActionsRef} isFa={isFa} />
       )}
 
       {/* ==================================================================== */}
@@ -909,6 +972,15 @@ export default function App() {
                 className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm cursor-pointer"
               >
                 {isFa ? 'ادامه صعود' : 'Resume Climb'}
+              </button>
+              <button
+                onClick={() => setTouchMode((t) => !t)}
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Smartphone className="w-4 h-4 text-cyan-400" />
+                {isFa
+                  ? `کنترل لمسی موبایل: ${touchMode ? 'روشن' : 'خاموش'}`
+                  : `Touch Controls: ${touchMode ? 'ON' : 'OFF'}`}
               </button>
               <button
                 onClick={() => {

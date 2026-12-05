@@ -48,6 +48,9 @@ export interface ViewportActions {
   triggerPingRing: (x: number, y: number, z: number) => void;
   cycleCameraMode: () => void;
   sendLocalPing: () => void;
+  setVirtualMove: (x: number, z: number, sprint: boolean) => void;
+  setVirtualJump: (pressed: boolean) => void;
+  triggerVirtualPull: () => void;
 }
 
 interface ParkourViewportProps {
@@ -206,6 +209,7 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const onContextLost = (e: Event) => {
@@ -425,6 +429,17 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
     let lastMouseX = 0;
     let lastMouseY = 0;
 
+    // Multi-touch virtual input state (for Mobile edition)
+    const virtualInput = {
+      moveX: 0,
+      moveZ: 0,
+      sprint: false,
+      jumpHeld: false,
+    };
+    let lookTouchId: number | null = null;
+    let lastTouchX = 0;
+    let lastTouchY = 0;
+
     const doCycleCameraMode = () => {
       cameraMode = cameraMode === 'third' ? 'pov' : cameraMode === 'pov' ? 'wide' : 'third';
       if (cameraMode === 'pov') {
@@ -502,6 +517,20 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
         const lb = propsRef.current.localSlot === 1 ? body1 : body2;
         doTriggerPingRing(lb.x, lb.y, lb.z);
         propsRef.current.onPingBeacon?.(lb.x, lb.y, lb.z);
+      },
+      setVirtualMove: (x: number, z: number, sprint: boolean) => {
+        virtualInput.moveX = x;
+        virtualInput.moveZ = z;
+        virtualInput.sprint = sprint;
+      },
+      setVirtualJump: (pressed: boolean) => {
+        if (pressed && !virtualInput.jumpHeld) {
+          jumpJustPressedP1 = true;
+        }
+        virtualInput.jumpHeld = pressed;
+      },
+      triggerVirtualPull: () => {
+        pullJustPressed = true;
       },
     };
 
@@ -604,6 +633,56 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
 
+    const onTouchStart = (e: TouchEvent) => {
+      if (propsRef.current.mode === 'preview' || propsRef.current.paused || propsRef.current.won) {
+        return;
+      }
+      soundSynth.unlock();
+      if (lookTouchId === null && e.changedTouches.length > 0) {
+        const t = e.changedTouches[0];
+        lookTouchId = t.identifier;
+        lastTouchX = t.clientX;
+        lastTouchY = t.clientY;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (lookTouchId === null || propsRef.current.mode === 'preview' || propsRef.current.paused) {
+        return;
+      }
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === lookTouchId) {
+          const dx = t.clientX - lastTouchX;
+          const dy = t.clientY - lastTouchY;
+          lastTouchX = t.clientX;
+          lastTouchY = t.clientY;
+
+          const minPitch = cameraMode === 'pov' ? -1.3 : -0.25;
+          const maxPitch = cameraMode === 'pov' ? 1.3 : 1.15;
+          const pitchSign = cameraMode === 'pov' ? -1 : 1;
+
+          cameraYaw -= dx * 0.0065;
+          cameraPitch = THREE.MathUtils.clamp(
+            cameraPitch + pitchSign * dy * 0.0052,
+            minPitch,
+            maxPitch
+          );
+          break;
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (lookTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === lookTouchId) {
+          lookTouchId = null;
+          break;
+        }
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onWindowBlur);
@@ -612,6 +691,10 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
     window.addEventListener('mousemove', onMouseMove);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
     renderer.domElement.addEventListener('contextmenu', onContextMenu);
+    renderer.domElement.addEventListener('touchstart', onTouchStart, { passive: true });
+    renderer.domElement.addEventListener('touchmove', onTouchMove, { passive: true });
+    renderer.domElement.addEventListener('touchend', onTouchEnd, { passive: true });
+    renderer.domElement.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
     const onResize = () => {
       if (!container) return;
@@ -733,8 +816,10 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
               partnerBody.yaw += yawDiff * k;
             }
 
-            const moveX = (heldKeys.has('KeyD') ? 1 : 0) - (heldKeys.has('KeyA') ? 1 : 0);
-            const moveZ = (heldKeys.has('KeyS') ? 1 : 0) - (heldKeys.has('KeyW') ? 1 : 0);
+            const kbMoveX = (heldKeys.has('KeyD') ? 1 : 0) - (heldKeys.has('KeyA') ? 1 : 0);
+            const kbMoveZ = (heldKeys.has('KeyS') ? 1 : 0) - (heldKeys.has('KeyW') ? 1 : 0);
+            const moveX = kbMoveX !== 0 ? kbMoveX : virtualInput.moveX;
+            const moveZ = kbMoveZ !== 0 ? kbMoveZ : virtualInput.moveZ;
 
             const events = stepPlayerPhysics(
               localBody,
@@ -742,8 +827,8 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
                 moveX,
                 moveZ,
                 cameraYaw,
-                sprint: heldKeys.has('ShiftLeft'),
-                jumpHeld: heldKeys.has('Space'),
+                sprint: heldKeys.has('ShiftLeft') || virtualInput.sprint,
+                jumpHeld: heldKeys.has('Space') || virtualInput.jumpHeld,
                 jumpJustPressed: jumpJustPressedP1,
                 anchorHeld: heldKeys.has('KeyS') || heldKeys.has('ControlLeft'),
               },
@@ -1259,6 +1344,10 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
       window.removeEventListener('mousemove', onMouseMove);
       renderer.domElement.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('contextmenu', onContextMenu);
+      renderer.domElement.removeEventListener('touchstart', onTouchStart);
+      renderer.domElement.removeEventListener('touchmove', onTouchMove);
+      renderer.domElement.removeEventListener('touchend', onTouchEnd);
+      renderer.domElement.removeEventListener('touchcancel', onTouchEnd);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
