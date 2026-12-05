@@ -1,0 +1,6 @@
+{
+  "name": "Zanjire Aseman — Chained 3D Co-op Parkour",
+  "description": "A lag-free 3D two-player chained parkour climb up a colossal 380-meter skyward tower with real-time online lobbies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
