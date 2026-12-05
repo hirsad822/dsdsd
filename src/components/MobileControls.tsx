@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp, HandGrab, MapPin, Zap } from 'lucide-react';
 import type { ViewportActions } from '../game/ParkourViewport';
 
@@ -9,14 +9,21 @@ interface MobileControlsProps {
 
 export const MobileControls: React.FC<MobileControlsProps> = ({ actionsRef, isFa }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
-  const joyTouchIdRef = useRef<number | null>(null);
+  const joyPointerIdRef = useRef<number | null>(null);
   const [knobPos, setKnobPos] = useState({ x: 0, y: 0 });
   const [sprintLocked, setSprintLocked] = useState(false);
   const [jumpActive, setJumpActive] = useState(false);
 
-  const MAX_RADIUS = 44;
+  const MAX_RADIUS = 46;
 
-  const updateJoystickFromTouch = (clientX: number, clientY: number, lockSprint: boolean) => {
+  useEffect(() => {
+    return () => {
+      actionsRef.current?.setVirtualMove(0, 0, false);
+      actionsRef.current?.setVirtualJump(false);
+    };
+  }, [actionsRef]);
+
+  const updateJoystickFromPoint = (clientX: number, clientY: number, lockSprint: boolean) => {
     const pad = padRef.current;
     if (!pad) return;
     const rect = pad.getBoundingClientRect();
@@ -31,51 +38,48 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ actionsRef, isFa
     }
     setKnobPos({ x: dx, y: dy });
 
-    const normX = dx / MAX_RADIUS;
-    const normZ = dy / MAX_RADIUS;
-    const autoSprint = dist > MAX_RADIUS * 0.84;
+    const normX = dist > 4 ? dx / MAX_RADIUS : 0;
+    const normZ = dist > 4 ? dy / MAX_RADIUS : 0;
+    const autoSprint = dist > MAX_RADIUS * 0.82;
     actionsRef.current?.setVirtualMove(normX, normZ, lockSprint || autoSprint);
   };
 
   const resetJoystick = () => {
-    joyTouchIdRef.current = null;
+    joyPointerIdRef.current = null;
     setKnobPos({ x: 0, y: 0 });
     actionsRef.current?.setVirtualMove(0, 0, sprintLocked);
   };
 
-  const onJoyTouchStart = (e: React.TouchEvent) => {
+  const onJoyPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    if (joyTouchIdRef.current !== null) return;
-    const t = e.changedTouches[0];
-    if (!t) return;
-    joyTouchIdRef.current = t.identifier;
-    updateJoystickFromTouch(t.clientX, t.clientY, sprintLocked);
-  };
-
-  const onJoyTouchMove = (e: React.TouchEvent) => {
-    e.stopPropagation();
-    if (joyTouchIdRef.current === null) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      if (t.identifier === joyTouchIdRef.current) {
-        updateJoystickFromTouch(t.clientX, t.clientY, sprintLocked);
-        break;
-      }
+    if (joyPointerIdRef.current !== null) return;
+    joyPointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore capture fallback
     }
+    updateJoystickFromPoint(e.clientX, e.clientY, sprintLocked);
   };
 
-  const onJoyTouchEnd = (e: React.TouchEvent) => {
+  const onJoyPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    if (joyTouchIdRef.current === null) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === joyTouchIdRef.current) {
-        resetJoystick();
-        break;
-      }
-    }
+    if (joyPointerIdRef.current !== e.pointerId) return;
+    updateJoystickFromPoint(e.clientX, e.clientY, sprintLocked);
   };
 
-  const toggleSprintLock = (e: React.TouchEvent) => {
+  const onJoyPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (joyPointerIdRef.current !== e.pointerId) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore release fallback
+    }
+    resetJoystick();
+  };
+
+  const toggleSprintLock = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const next = !sprintLocked;
     setSprintLocked(next);
@@ -85,23 +89,23 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ actionsRef, isFa
   return (
     <div
       dir="ltr"
+      onContextMenu={(e) => e.preventDefault()}
       className="fixed inset-x-0 bottom-0 z-20 pointer-events-none flex items-end justify-between px-5 pb-6 sm:px-8 sm:pb-8 select-none"
     >
-      {/* Left Thumb: Virtual Analog Joystick */}
+      {/* Left Thumb: Multi-Touch Captured Virtual Analog Joystick */}
       <div
         ref={padRef}
-        onTouchStart={onJoyTouchStart}
-        onTouchMove={onJoyTouchMove}
-        onTouchEnd={onJoyTouchEnd}
-        onTouchCancel={onJoyTouchEnd}
+        onPointerDown={onJoyPointerDown}
+        onPointerMove={onJoyPointerMove}
+        onPointerUp={onJoyPointerEnd}
+        onPointerCancel={onJoyPointerEnd}
+        onLostPointerCapture={resetJoystick}
         style={{ touchAction: 'none' }}
-        className="pointer-events-auto relative w-32 h-32 rounded-full bg-[#0b1120]/75 border-2 border-white/20 flex items-center justify-center shadow-xl"
+        className="pointer-events-auto relative w-32 h-32 rounded-full bg-[#0b1120]/78 border-2 border-white/25 flex items-center justify-center shadow-xl"
       >
-        {/* Crosshair ring guides */}
-        <div className="w-16 h-16 rounded-full border border-white/10 pointer-events-none" />
-        {/* Analog Thumb Knob */}
+        <div className="w-16 h-16 rounded-full border border-white/12 pointer-events-none" />
         <div
-          className="absolute w-14 h-14 rounded-full bg-amber-500/90 border-2 border-amber-200 shadow-lg pointer-events-none"
+          className="absolute w-14 h-14 rounded-full bg-amber-500/95 border-2 border-amber-200 shadow-lg pointer-events-none"
           style={{
             transform: `translate3d(${knobPos.x}px, ${knobPos.y}px, 0)`,
           }}
@@ -113,10 +117,11 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ actionsRef, isFa
         <div className="flex flex-col items-center gap-2.5">
           <button
             type="button"
-            onTouchStart={(e) => {
+            onPointerDown={(e) => {
               e.stopPropagation();
               actionsRef.current?.sendLocalPing();
             }}
+            style={{ touchAction: 'none' }}
             className="w-12 h-12 rounded-full bg-[#0b1120]/85 border border-sky-400/45 text-sky-300 flex items-center justify-center active:scale-95 transition-transform"
             aria-label={isFa ? 'علامت' : 'Ping'}
           >
@@ -125,7 +130,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ actionsRef, isFa
 
           <button
             type="button"
-            onTouchStart={toggleSprintLock}
+            onPointerDown={toggleSprintLock}
+            style={{ touchAction: 'none' }}
             className={`w-12 h-12 rounded-full border flex items-center justify-center active:scale-95 transition-transform ${
               sprintLocked
                 ? 'bg-amber-500 border-amber-200 text-slate-950'
@@ -140,10 +146,11 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ actionsRef, isFa
         <div className="flex flex-col items-center gap-3">
           <button
             type="button"
-            onTouchStart={(e) => {
+            onPointerDown={(e) => {
               e.stopPropagation();
               actionsRef.current?.triggerVirtualPull();
             }}
+            style={{ touchAction: 'none' }}
             className="w-14 h-14 rounded-full bg-[#0b1120]/88 border-2 border-cyan-400/60 text-cyan-300 flex flex-col items-center justify-center active:scale-95 transition-transform shadow-lg"
             aria-label={isFa ? 'کشیدن' : 'Pull'}
           >
@@ -155,21 +162,27 @@ export const MobileControls: React.FC<MobileControlsProps> = ({ actionsRef, isFa
 
           <button
             type="button"
-            onTouchStart={(e) => {
+            onPointerDown={(e) => {
               e.stopPropagation();
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // Ignore capture fallback
+              }
               setJumpActive(true);
               actionsRef.current?.setVirtualJump(true);
             }}
-            onTouchEnd={(e) => {
+            onPointerUp={(e) => {
               e.stopPropagation();
               setJumpActive(false);
               actionsRef.current?.setVirtualJump(false);
             }}
-            onTouchCancel={(e) => {
+            onPointerCancel={(e) => {
               e.stopPropagation();
               setJumpActive(false);
               actionsRef.current?.setVirtualJump(false);
             }}
+            style={{ touchAction: 'none' }}
             className={`w-[74px] h-[74px] rounded-full border-2 flex flex-col items-center justify-center shadow-2xl transition-transform ${
               jumpActive
                 ? 'bg-amber-400 border-white text-slate-950 scale-95'

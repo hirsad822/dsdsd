@@ -6,6 +6,8 @@ import {
   Eye,
   Link2,
   MapPin,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
@@ -17,6 +19,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { MobileControls } from './components/MobileControls';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { soundSynth } from './game/audio';
 import {
   ParkourViewport,
@@ -79,6 +82,7 @@ export default function App() {
   });
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [hud, setHud] = useState<HudTelemetry>({
     p1Altitude: 0,
@@ -112,6 +116,62 @@ export default function App() {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(msg));
     }
+  }, []);
+
+  const enterFullscreen = useCallback(() => {
+    const docEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    const isAlreadyFs = Boolean(
+      document.fullscreenElement ||
+        (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement
+    );
+    if (isAlreadyFs) return;
+    try {
+      if (docEl.requestFullscreen) {
+        const res = docEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } else if (docEl.webkitRequestFullscreen) {
+        docEl.webkitRequestFullscreen();
+      }
+    } catch {
+      // Fullscreen API unavailable (e.g. iOS Safari tab or restricted embed)
+    }
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const active = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+    if (active) {
+      try {
+        if (document.exitFullscreen) {
+          const res = document.exitFullscreen();
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+        } else if (doc.webkitExitFullscreen) {
+          doc.webkitExitFullscreen();
+        }
+      } catch {
+        // Ignore exit error
+      }
+    } else {
+      enterFullscreen();
+    }
+  }, [enterFullscreen]);
+
+  useEffect(() => {
+    const syncFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+    };
   }, []);
 
   // Persistent WebSocket lifecycle (never tears down on language switch)
@@ -254,12 +314,14 @@ export default function App() {
 
   const handleCreateLobby = () => {
     soundSynth.unlock();
+    if (touchMode) enterFullscreen();
     setErrorMsg(null);
     sendWs({ type: 'create_room', playerName });
   };
 
   const handleJoinLobby = () => {
     soundSynth.unlock();
+    if (touchMode) enterFullscreen();
     const cleaned = joinCode.trim().toUpperCase();
     if (cleaned.length < 4) {
       setErrorMsg(
@@ -273,6 +335,7 @@ export default function App() {
 
   const handleStartLocalCoop = () => {
     soundSynth.unlock();
+    if (touchMode) enterFullscreen();
     setErrorMsg(null);
     setPlayMode('local');
     setLocalSlot(1);
@@ -388,7 +451,7 @@ export default function App() {
   return (
     <div
       dir={isFa ? 'rtl' : 'ltr'}
-      className="relative w-screen h-screen overflow-hidden bg-[#090d16] text-slate-100"
+      className="relative w-screen h-[100dvh] overflow-hidden bg-[#090d16] text-slate-100"
     >
       {/* Full-Bleed Live 3D World Viewport */}
       <ParkourViewport
@@ -458,7 +521,20 @@ export default function App() {
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap justify-end">
+              <PWAInstallButton isFa={isFa} />
+              <button
+                onClick={toggleFullscreen}
+                className="p-2.5 rounded-lg bg-[#0f172a]/92 border border-white/15 text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
+                title={isFa ? 'تمام‌صفحه' : 'Fullscreen'}
+                aria-label={isFa ? 'تمام‌صفحه' : 'Fullscreen'}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
+              </button>
               <button
                 onClick={toggleMute}
                 className="p-2.5 rounded-lg bg-[#0f172a]/92 border border-white/15 text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer"
@@ -721,7 +797,10 @@ export default function App() {
 
             {localSlot === 1 ? (
               <button
-                onClick={() => sendWs({ type: 'start_game' })}
+                onClick={() => {
+                  if (touchMode) enterFullscreen();
+                  sendWs({ type: 'start_game' });
+                }}
                 disabled={!p1Info || !p2Info}
                 className="w-full py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-black text-base transition-colors cursor-pointer"
               >
@@ -868,6 +947,19 @@ export default function App() {
               >
                 <RotateCcw className="w-4 h-4 text-amber-400" />
                 <span className="hidden md:inline">{isFa ? 'چک‌پوینت (R)' : 'Respawn (R)'}</span>
+              </button>
+
+              <button
+                onClick={toggleFullscreen}
+                className="min-w-[40px] min-h-[40px] p-2 rounded-lg bg-[#0b1120]/92 hover:bg-slate-800 border border-white/15 text-slate-200 flex items-center justify-center cursor-pointer"
+                title={isFa ? 'تمام‌صفحه' : 'Fullscreen'}
+                aria-label={isFa ? 'تمام‌صفحه' : 'Fullscreen'}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
               </button>
 
               <button

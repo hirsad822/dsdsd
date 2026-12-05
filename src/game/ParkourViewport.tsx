@@ -574,6 +574,10 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
     const onWindowBlur = () => {
       heldKeys.clear();
       isDraggingLook = false;
+      lookTouchId = null;
+      virtualInput.moveX = 0;
+      virtualInput.moveZ = 0;
+      virtualInput.jumpHeld = false;
     };
 
     const onMouseDown = (e: MouseEvent) => {
@@ -581,11 +585,12 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
         return;
       }
       soundSynth.unlock();
+      const isCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches;
       if (e.button === 0 && !document.pointerLockElement) {
         isDraggingLook = true;
         lastMouseX = e.clientX;
         lastMouseY = e.clientY;
-        if (e.target === renderer.domElement) {
+        if (!isCoarsePointer && e.target === renderer.domElement) {
           renderer.domElement.requestPointerLock?.();
         }
       } else if (e.button === 2) {
@@ -637,6 +642,7 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
       if (propsRef.current.mode === 'preview' || propsRef.current.paused || propsRef.current.won) {
         return;
       }
+      if (e.target !== renderer.domElement) return;
       soundSynth.unlock();
       if (lookTouchId === null && e.changedTouches.length > 0) {
         const t = e.changedTouches[0];
@@ -762,6 +768,13 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
       const partnerBody = props.localSlot === 1 ? body2 : body1;
       const localRig = props.localSlot === 1 ? rig1 : rig2;
       const partnerRig = props.localSlot === 1 ? rig2 : rig1;
+
+      if (props.paused || props.won || props.mode === 'preview') {
+        virtualInput.moveX = 0;
+        virtualInput.moveZ = 0;
+        virtualInput.sprint = false;
+        virtualInput.jumpHeld = false;
+      }
 
       if (props.mode === 'preview') {
         setClimberPovVisibility(rig1, false);
@@ -915,10 +928,13 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
               fallsCount++;
             }
           } else if (props.mode === 'local') {
-            const p1X = (heldKeys.has('KeyD') ? 1 : 0) - (heldKeys.has('KeyA') ? 1 : 0);
-            const p1Z = (heldKeys.has('KeyS') ? 1 : 0) - (heldKeys.has('KeyW') ? 1 : 0);
+            const kbP1X = (heldKeys.has('KeyD') ? 1 : 0) - (heldKeys.has('KeyA') ? 1 : 0);
+            const kbP1Z = (heldKeys.has('KeyS') ? 1 : 0) - (heldKeys.has('KeyW') ? 1 : 0);
+            const p1X = kbP1X !== 0 ? kbP1X : virtualInput.moveX;
+            const p1Z = kbP1Z !== 0 ? kbP1Z : virtualInput.moveZ;
             const p2X = (heldKeys.has('ArrowRight') ? 1 : 0) - (heldKeys.has('ArrowLeft') ? 1 : 0);
             const p2Z = (heldKeys.has('ArrowDown') ? 1 : 0) - (heldKeys.has('ArrowUp') ? 1 : 0);
+            const p2Idle = p2X === 0 && p2Z === 0;
 
             const ev1 = stepPlayerPhysics(
               body1,
@@ -926,8 +942,8 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
                 moveX: p1X,
                 moveZ: p1Z,
                 cameraYaw,
-                sprint: heldKeys.has('ShiftLeft'),
-                jumpHeld: heldKeys.has('Space'),
+                sprint: heldKeys.has('ShiftLeft') || virtualInput.sprint,
+                jumpHeld: heldKeys.has('Space') || virtualInput.jumpHeld,
                 jumpJustPressed: jumpJustPressedP1,
                 anchorHeld: heldKeys.has('ControlLeft'),
               },
@@ -935,7 +951,8 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
               worldData,
               worldTime,
               FIXED_DT,
-              true
+              true,
+              p2Idle ? 0.35 : 1.0
             );
             const ev2 = stepPlayerPhysics(
               body2,
@@ -955,7 +972,8 @@ export const ParkourViewport: React.FC<ParkourViewportProps> = ({
               worldData,
               worldTime,
               FIXED_DT,
-              true
+              true,
+              p2Idle ? 1.7 : 1.0
             );
             jumpJustPressedP1 = false;
             jumpJustPressedP2 = false;
